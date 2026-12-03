@@ -1,7 +1,9 @@
+// === Client IA (OpenAI / OpenRouter) ===
 const OpenAI = require('openai');
 const config = require('./config');
 const logger = require('./logger');
 
+// Client OpenAI ; en-têtes spécifiques ajoutés seulement pour OpenRouter
 const client = new OpenAI({
   apiKey: config.ai.apiKey,
   baseURL: config.ai.baseURL,
@@ -13,6 +15,8 @@ const client = new OpenAI({
     : {},
 });
 
+// === Génération de réponse ===
+
 /**
  * Génère une réponse IA pour un bot.
  * @param {string} botName - Nom du bot qui répond
@@ -23,7 +27,9 @@ const client = new OpenAI({
  * @param {string} privateNotes - Notes privées injectées dans le system prompt (perspective unique)
  */
 async function generateResponse(botName, botPersonality, conversationHistory, userMessage, contextInfo = '', privateNotes = '', userContext = '') {
+  // Import local de la base de connaissances
   const knowledge = require('./knowledge');
+  // Étape 1 : construction du system prompt (personnalité, contexte, règles, format)
   const systemPrompt = `${botPersonality}
 
 ${config.snowdiabloContext}
@@ -48,6 +54,7 @@ Instructions de format CRITIQUES (RESPECTE STRICTEMENT) :
 - Privilégie les sujets liés à SnowDiablo (Rust Onegrid, CS2, token, site, events)
 - Réponds aux questions en allant droit au but`;
 
+  // Étape 2 : assemblage des messages (system + historique + message utilisateur)
   const messages = [
     { role: 'system', content: systemPrompt },
     ...conversationHistory,
@@ -55,6 +62,7 @@ Instructions de format CRITIQUES (RESPECTE STRICTEMENT) :
   ];
 
   try {
+    // Étape 3 : appel à l'API de complétion
     const response = await client.chat.completions.create({
       model: config.ai.model,
       messages,
@@ -72,10 +80,13 @@ Instructions de format CRITIQUES (RESPECTE STRICTEMENT) :
 
     return text;
   } catch (err) {
+    // Message de repli en cas d'erreur API
     logger.error(`Erreur API pour ${botName}: ${err.message}`);
     return '*connexion instable... je reviens dans un instant*';
   }
 }
+
+// === Réflexion privée ===
 
 /**
  * Génère une "réflexion privée" pour le bot après un échange.
@@ -83,6 +94,7 @@ Instructions de format CRITIQUES (RESPECTE STRICTEMENT) :
  * une perspective unique à ses futures interventions.
  */
 async function generatePrivateReflection(botName, botPersonality, conversationHistory) {
+  // Prompt demandant une pensée intérieure très courte
   const systemPrompt = `${botPersonality}
 
 Tu vas faire une réflexion INTÉRIEURE et PRIVÉE en 1 phrase (max 20 mots).
@@ -90,6 +102,7 @@ Cette pensée n'est PAS un message Discord — c'est ta perspective intime sur l
 Sois honnête, perspicace, parfois critique. Capture ce que tu remarques mais que tu n'as pas dit.
 Format : juste la phrase, sans guillemets ni préfixe.`;
 
+  // Messages : system + historique + consigne de réflexion
   const messages = [
     { role: 'system', content: systemPrompt },
     ...conversationHistory,
@@ -97,6 +110,7 @@ Format : juste la phrase, sans guillemets ni préfixe.`;
   ];
 
   try {
+    // Appel API avec température élevée et peu de tokens
     const response = await client.chat.completions.create({
       model: config.ai.model,
       messages,
@@ -106,6 +120,7 @@ Format : juste la phrase, sans guillemets ni préfixe.`;
     const text = response.choices[0]?.message?.content?.trim();
     return text || null;
   } catch (err) {
+    // En cas d'erreur, on log et on renvoie null (pas de réflexion)
     logger.error(`Erreur réflexion privée ${botName}: ${err.message}`);
     return null;
   }

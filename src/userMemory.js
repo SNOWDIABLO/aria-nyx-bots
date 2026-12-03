@@ -8,6 +8,7 @@
  *  - interactions: nb total d'interactions
  *  - mood: note récente (Aria/Nyx peuvent l'écrire)
  */
+// --- Imports et constantes ---
 const fs = require('fs');
 const path = require('path');
 const logger = require('./logger');
@@ -16,15 +17,19 @@ const DATA_DIR = path.join(__dirname, '..', 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const MAX_FACTS_PER_USER = 15;
 
+// Crée le dossier de données s'il n'existe pas
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
+// --- Classe principale ---
 class UserMemory {
+  // Initialise la map des utilisateurs et charge les données du disque
   constructor() {
     this.users = new Map(); // userId -> { facts, lastSeen, interactions, mood, displayName }
     this.load();
     this.saveTimer = null;
   }
 
+  // Charge les utilisateurs depuis le fichier JSON (si présent)
   load() {
     try {
       if (fs.existsSync(USERS_FILE)) {
@@ -41,6 +46,7 @@ class UserMemory {
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       try {
+        // Convertit la Map en objet simple pour le JSON
         const obj = {};
         for (const [k, v] of this.users.entries()) obj[k] = v;
         fs.writeFileSync(USERS_FILE, JSON.stringify(obj, null, 2));
@@ -51,6 +57,7 @@ class UserMemory {
     }, 5000);
   }
 
+  // Retourne la fiche d'un utilisateur, la crée si elle n'existe pas
   ensure(userId, displayName = null) {
     const id = String(userId);
     if (!this.users.has(id)) {
@@ -65,6 +72,7 @@ class UserMemory {
     return this.users.get(id);
   }
 
+  // Met à jour le pseudo, la dernière activité et le compteur d'interactions
   touch(userId, displayName = null) {
     const u = this.ensure(userId, displayName);
     if (displayName && displayName !== u.displayName) u.displayName = displayName;
@@ -74,16 +82,19 @@ class UserMemory {
     return u;
   }
 
+  // Ajoute un fait sur l'utilisateur (sans doublon, limité en nombre)
   addFact(userId, fact) {
     const u = this.ensure(userId);
     if (!fact || fact.length > 200) return;
     // Évite les doublons exacts
     if (u.facts.some((f) => f.text.toLowerCase() === fact.toLowerCase())) return;
     u.facts.push({ text: fact, ts: Date.now() });
+    // Supprime le plus ancien fait si la limite est dépassée
     if (u.facts.length > MAX_FACTS_PER_USER) u.facts.shift();
     this.save();
   }
 
+  // Enregistre l'humeur perçue de l'utilisateur
   setMood(userId, mood) {
     const u = this.ensure(userId);
     u.mood = mood;
@@ -99,6 +110,7 @@ class UserMemory {
     const lines = [];
     lines.push(`MÉMOIRE SUR ${u.displayName} :`);
     lines.push(`- Interactions totales : ${u.interactions}`);
+    // Les 8 faits les plus récents, ou invitation à poser des questions
     if (u.facts.length > 0) {
       lines.push('- Ce que tu sais sur cette personne :');
       u.facts.slice(-8).forEach((f) => lines.push(`  • ${f.text}`));
@@ -120,5 +132,6 @@ class UserMemory {
   }
 }
 
+// Instance unique partagée (singleton)
 const userMemory = new UserMemory();
 module.exports = userMemory;

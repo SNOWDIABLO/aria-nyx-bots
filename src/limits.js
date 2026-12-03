@@ -1,15 +1,21 @@
+// ─── Limites d'usage (texte / images) ────────────────────
+
 const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const logger = require('./logger');
 
+// Chemins des fichiers de données persistantes
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const SUBSCRIBERS_FILE = path.join(DATA_DIR, 'subscribers.json');
 const USAGE_FILE = path.join(DATA_DIR, 'usage.json');
 
+// Crée le dossier de données s'il n'existe pas
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
+// Gère abonnés, admins et quotas quotidiens par utilisateur et globaux
 class LimitsManager {
+  // Initialise les états en mémoire puis charge les données du disque
   constructor() {
     this.subscribers = new Set();
     this.adminIds = new Set();
@@ -22,13 +28,16 @@ class LimitsManager {
 
   // ─── Persistence ──────────────────────────────────────────
 
+  // Charge abonnés, admins et compteurs d'usage depuis les fichiers JSON
   loadData() {
     try {
+      // Abonnés et admins sauvegardés
       if (fs.existsSync(SUBSCRIBERS_FILE)) {
         const data = JSON.parse(fs.readFileSync(SUBSCRIBERS_FILE, 'utf8'));
         this.subscribers = new Set(data.subscribers || []);
         this.adminIds = new Set(data.admins || []);
       }
+      // Compteurs d'usage (texte, images, globaux)
       if (fs.existsSync(USAGE_FILE)) {
         const data = JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8'));
         for (const [k, v] of Object.entries(data.users || {})) {
@@ -48,6 +57,7 @@ class LimitsManager {
     }
   }
 
+  // Écrit la liste des abonnés et des admins sur le disque
   saveSubscribers() {
     try {
       fs.writeFileSync(SUBSCRIBERS_FILE, JSON.stringify({
@@ -59,8 +69,10 @@ class LimitsManager {
     }
   }
 
+  // Écrit les compteurs d'usage (texte, images, globaux) sur le disque
   saveUsage() {
     try {
+      // Conversion des Map en objets sérialisables
       const users = {};
       for (const [k, v] of this.usage.entries()) users[k] = v;
       const imageUsers = {};
@@ -78,6 +90,7 @@ class LimitsManager {
 
   // ─── Roles ────────────────────────────────────────────────
 
+  // Indique si l'utilisateur est admin (whitelist ou permission Administrator)
   isAdmin(userId, memberOrPerms = null) {
     // Whitelist explicite via .env (ADMIN_USER_IDS)
     if (this.adminIds.has(String(userId))) return true;
@@ -120,10 +133,12 @@ class LimitsManager {
 
   // ─── Check / Record ───────────────────────────────────────
 
+  // Renvoie la date du jour (UTC) au format YYYY-MM-DD
   todayKey() {
     return new Date().toISOString().slice(0, 10);
   }
 
+  // Vérifie si l'utilisateur peut envoyer un message texte (quota global puis perso)
   canUse(userId, member = null) {
     const id = String(userId);
     const today = this.todayKey();
@@ -147,6 +162,7 @@ class LimitsManager {
     const tier = this.isPremium(id, member) ? 'premium' : 'free';
     const limit = tier === 'premium' ? config.limits.premiumPerDay : config.limits.freePerDay;
 
+    // Compteur perso, remis à zéro si nouveau jour
     let u = this.usage.get(id);
     if (!u || u.date !== today) {
       u = { date: today, count: 0 };
@@ -160,6 +176,7 @@ class LimitsManager {
     return { allowed: true, tier, remaining: limit - u.count, limit };
   }
 
+  // Enregistre une utilisation texte (global + perso sauf admin) et sauvegarde
   recordUse(userId) {
     const id = String(userId);
     const today = this.todayKey();
@@ -172,9 +189,11 @@ class LimitsManager {
       return;
     }
 
+    // Compteur global
     if (this.globalUsage.date !== today) this.globalUsage = { date: today, count: 0 };
     this.globalUsage.count++;
 
+    // Compteur de l'utilisateur
     let u = this.usage.get(id);
     if (!u || u.date !== today) {
       u = { date: today, count: 0 };
@@ -186,6 +205,7 @@ class LimitsManager {
 
   // ─── Limite IMAGE ─────────────────────────────────────────
 
+  // Vérifie si l'utilisateur peut générer une image (quota global puis perso)
   canUseImage(userId, member = null) {
     const id = String(userId);
     const today = this.todayKey();
@@ -195,17 +215,21 @@ class LimitsManager {
       return { allowed: true, tier: 'admin', remaining: Infinity, limit: Infinity };
     }
 
+    // Reset global si nouveau jour
     if (this.globalImageUsage.date !== today) {
       this.globalImageUsage = { date: today, count: 0 };
     }
 
+    // Limite globale d'images
     if (this.globalImageUsage.count >= config.limits.globalImagesPerDay) {
       return { allowed: false, tier: 'global', remaining: 0, limit: config.limits.globalImagesPerDay, reason: 'global' };
     }
 
+    // Tier et limite de l'utilisateur
     const tier = this.isPremium(id, member) ? 'premium' : 'free';
     const limit = tier === 'premium' ? config.limits.premiumImagesPerDay : config.limits.freeImagesPerDay;
 
+    // Compteur perso, remis à zéro si nouveau jour
     let u = this.imageUsage.get(id);
     if (!u || u.date !== today) {
       u = { date: today, count: 0 };
@@ -219,13 +243,16 @@ class LimitsManager {
     return { allowed: true, tier, remaining: limit - u.count, limit };
   }
 
+  // Enregistre une génération d'image (global + perso sauf admin) et sauvegarde
   recordImageUse(userId) {
     const id = String(userId);
     const today = this.todayKey();
 
+    // Compteur global (admins inclus)
     if (this.globalImageUsage.date !== today) this.globalImageUsage = { date: today, count: 0 };
     this.globalImageUsage.count++;
 
+    // Compteur perso (les admins ne sont pas comptés)
     if (!this.isAdmin(id)) {
       let u = this.imageUsage.get(id);
       if (!u || u.date !== today) {
@@ -237,6 +264,7 @@ class LimitsManager {
     this.saveUsage();
   }
 
+  // Construit le message affiché quand la limite d'images est atteinte
   buildImageLimitMessage(check) {
     const url = config.limits.subscribeUrl;
     if (check.reason === 'global') {
@@ -253,21 +281,25 @@ class LimitsManager {
 
   // ─── Premium management ───────────────────────────────────
 
+  // Ajoute un abonné et sauvegarde
   addSubscriber(userId) {
     this.subscribers.add(String(userId));
     this.saveSubscribers();
   }
 
+  // Retire un abonné, sauvegarde et indique s'il existait
   removeSubscriber(userId) {
     const removed = this.subscribers.delete(String(userId));
     this.saveSubscribers();
     return removed;
   }
 
+  // Renvoie la liste des IDs abonnés
   listSubscribers() {
     return [...this.subscribers];
   }
 
+  // Ajoute un admin et sauvegarde
   addAdmin(userId) {
     this.adminIds.add(String(userId));
     this.saveSubscribers();
@@ -275,6 +307,7 @@ class LimitsManager {
 
   // ─── Stats ────────────────────────────────────────────────
 
+  // Renvoie les statistiques du jour (usage global, abonnés, admins, actifs)
   getStats() {
     const today = this.todayKey();
     const totalToday = (this.globalUsage.date === today) ? this.globalUsage.count : 0;
@@ -287,6 +320,7 @@ class LimitsManager {
     };
   }
 
+  // Construit le message affiché quand la limite de messages est atteinte
   buildLimitMessage(check) {
     const url = config.limits.subscribeUrl;
     if (check.reason === 'global') {
@@ -302,5 +336,6 @@ class LimitsManager {
   }
 }
 
+// Instance unique partagée (singleton)
 const limits = new LimitsManager();
 module.exports = limits;

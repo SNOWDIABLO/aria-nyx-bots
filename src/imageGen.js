@@ -1,5 +1,7 @@
 const logger = require('./logger');
 
+// --- Utilitaires ---
+
 /**
  * Petit délai (sleep)
  */
@@ -7,12 +9,15 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
 // Queue globale pour limiter à 1 requête à la fois sur Pollinations
 let queue = Promise.resolve();
+// Ajoute une tâche à la file et renvoie sa promesse
 function enqueue(taskFn) {
   const next = queue.then(() => taskFn());
   // On évite que la queue garde l'erreur (pour ne pas bloquer les suivantes)
   queue = next.catch(() => {});
   return next;
 }
+
+// --- API publique ---
 
 /**
  * Génère une image via Pollinations.ai (gratuit, rate-limited).
@@ -26,7 +31,11 @@ async function generateImage(prompt, opts = {}) {
   return enqueue(() => generateImageInternal(prompt, opts));
 }
 
+// --- Logique interne ---
+
+// Appelle réellement Pollinations avec retry/backoff et renvoie le buffer de l'image
 async function generateImageInternal(prompt, opts = {}) {
+  // Paramètres de la requête (valeurs par défaut + seed aléatoire)
   const model = opts.model || 'flux';
   const width = opts.width || 1024;
   const height = opts.height || 1024;
@@ -42,6 +51,7 @@ async function generateImageInternal(prompt, opts = {}) {
     enhance: opts.hd ? 'true' : 'false',
   });
 
+  // Construction de l'URL finale
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?${params}`;
 
   // Retry avec backoff exponentiel sur 429/5xx
@@ -49,8 +59,10 @@ async function generateImageInternal(prompt, opts = {}) {
   const backoffsMs = [3000, 8000, 15000, 30000]; // 3s, 8s, 15s, 30s
   let lastErr = null;
 
+  // Boucle de tentatives
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
+      // Requête avec timeout
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 90000); // 90s timeout
       const response = await fetch(url, { signal: controller.signal });
@@ -67,13 +79,16 @@ async function generateImageInternal(prompt, opts = {}) {
         throw new Error(`Pollinations API surchargé (${response.status}). Réessaie dans 1 min.`);
       }
 
+      // Autres erreurs HTTP : pas de retry
       if (!response.ok) {
         throw new Error(`Pollinations API error: ${response.status} ${response.statusText}`);
       }
 
+      // Lecture du corps de la réponse en Buffer
       const arrayBuffer = await response.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
 
+      // Vérification basique de validité
       if (buffer.length < 1000) {
         throw new Error('Image trop petite, probablement invalide');
       }

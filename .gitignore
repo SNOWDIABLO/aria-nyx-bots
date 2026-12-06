@@ -6,6 +6,9 @@
 # Dependencies
 node_modules/
 
+# Donnees des membres (memoire IA, inbox, compteurs) : jamais dans git (depot public)
+data/
+
 # Logs
 logs/
 *.log

@@ -3,6 +3,7 @@
  * Mets ici tout ce que les bots DOIVENT savoir pour donner des infos justes.
  */
 module.exports = {
+  // --- Infos publiques ---
   // Infos publiques que les bots peuvent citer librement
   publicFacts: `INFOS UTILES À TRANSMETTRE AUX MEMBRES (utilise-les quand quelqu'un demande) :
 
@@ -27,6 +28,7 @@ ABONNEMENT MEE6 (10€/mois) → 200 messages IA + 10 images/jour au lieu de 10/
 https://mee6.xyz/fr/m/349252220866527240?subscribe=889560998678364160&bundle=1
 `,
 
+  // --- Réponses rapides ---
   // Quand un user demande "comment voter / connexion serveur / etc.", utiliser ces réponses préformées
   quickAnswers: [
     {
@@ -47,17 +49,21 @@ https://mee6.xyz/fr/m/349252220866527240?subscribe=889560998678364160&bundle=1
     },
   ],
 
+  // --- Recherche de réponse ---
   /**
    * Tente de matcher le message du user à une réponse rapide.
    * Renvoie null si rien trouvé.
    */
   matchQuickAnswer(text) {
+    // Normalisation : minuscules, et chaîne vide si texte absent
     const lower = (text || '').toLowerCase();
+    // Parcours des réponses : la première dont un mot-clé est présent l'emporte
     for (const qa of this.quickAnswers) {
       if (qa.keywords.some((kw) => lower.includes(kw))) {
         return qa.answer;
       }
     }
+    // Aucune correspondance
     return null;
   },
 };

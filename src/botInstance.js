@@ -23,7 +23,7 @@ function createBot(botId, otherBotRef) {
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent,
-      GatewayIntentBits.GuildMembers,
+      // Pas de GuildMembers : le membre arrive deja avec chaque message / commande.
     ],
     // Jamais de ping @everyone/@here/roles, meme si un membre ou l'IA l'ecrit
     allowedMentions: { parse: ['users'], repliedUser: true },
@@ -338,11 +338,19 @@ function createBot(botId, otherBotRef) {
           return;
         }
 
+        // Quota IA : /parlez compte comme 1 utilisation, comme les mots-clés (sinon appels IA illimités)
+        const check = limits.canUse(interaction.user.id, interaction.member);
+        if (!check.allowed) {
+          await interaction.reply({ content: limits.buildLimitMessage(check), ephemeral: true });
+          return;
+        }
+
         // Acknowledge tout de suite pour éviter "L'application ne répond plus"
         await interaction.reply(topic ? `🗣️ On va parler de **${topic}**...` : `🗣️ On commence une conversation libre...`);
 
         const humanInitiator = { id: interaction.user.id, username: interaction.user.username };
         memory.startAutonomous(channelId, botId, topic, humanInitiator);
+        limits.recordUse(interaction.user.id);
 
         const intro = topic
           ? `Yo <@${humanInitiator.id}> 👋 t'as lancé **${topic}** — t'as une question précise ou tu veux juste qu'on rebondisse là-dessus ?`
@@ -480,7 +488,13 @@ function createBot(botId, otherBotRef) {
       // Seul Aria répond pour éviter les doublons
       if (botId !== 1) return;
 
-      const target = interaction.options.getUser('user') || interaction.user;
+      const requested = interaction.options.getUser('user');
+      // Voir le compteur d'un AUTRE membre : réservé aux admins (comme annoncé dans la commande)
+      if (requested && requested.id !== interaction.user.id && !limits.isAdmin(interaction.user.id, interaction.memberPermissions)) {
+        await interaction.reply({ content: '❌ Voir le compteur d\'un autre membre est réservé aux admins.', ephemeral: true });
+        return;
+      }
+      const target = requested || interaction.user;
       const targetMember = interaction.guild ? await interaction.guild.members.fetch(target.id).catch(() => null) : null;
       const checkText = limits.canUse(target.id, targetMember);
       const checkImg = limits.canUseImage(target.id, targetMember);

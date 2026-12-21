@@ -432,8 +432,9 @@ function createBot(botId, otherBotRef) {
       try {
         const prompt = interaction.options.getString('prompt');
         const style = interaction.options.getString('style') || 'flux';
-        // Utilise memberPermissions (PermissionsBitField fiable en slash commands)
-        const memberCtx = interaction.memberPermissions || interaction.member;
+        // interaction.member (comme /parlez) : memberPermissions n'a pas de .roles, donc le
+        // rôle premium MEE6 n'était jamais vu. isAdmin sait lire les permissions du member.
+        const memberCtx = interaction.member;
 
         // Vérifie limite image
         const check = limits.canUseImage(interaction.user.id, memberCtx);
